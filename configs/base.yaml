@@ -1,0 +1,348 @@
+# Base configuration for Energy Forecasting System
+project:
+  name: "energy-forecasting"
+  version: "1.0.0"
+  description: "Multi-horizon Energy Consumption Forecasting with Ensemble Models"
+  author: "Your Name"
+  license: "MIT"
+
+# Data Configuration
+data:
+  source: "uci_household"  # uci_household, uci_appliances, pjm
+  raw_path: "data/raw/household_power_consumption.txt"
+  processed_path: "data/processed/"
+  target_column: "Global_active_power"
+  datetime_column: "Datetime"
+  frequency: "1min"  # Original UCI frequency
+  resample_freq: "1H"  # Resample to hourly for modeling
+  
+  # Train/Validation/Test splits (time-based)
+  train_start: "2006-12-16"
+  train_end: "2009-12-31"
+  val_start: "2010-01-01"
+  val_end: "2010-06-30"
+  test_start: "2010-07-01"
+  test_end: "2010-11-26"
+  
+  # Multi-horizon forecasting (in hours)
+  horizons:
+    - 1      # 1 hour ahead
+    - 6      # 6 hours ahead
+    - 24     # 1 day ahead
+    - 168    # 1 week ahead
+    - 720    # ~1 month ahead
+    - 2160   # ~3 months ahead
+  
+  # Feature engineering
+  features:
+    calendar: true
+    weather: true
+    lag_features: true
+    rolling_features: true
+    target_lags: [1, 2, 3, 6, 12, 24, 48, 168]  # hours
+    rolling_windows: [3, 6, 12, 24, 168]
+  
+  # Weather API (Open-Meteo)
+  weather:
+    enabled: true
+    latitude: 48.8566   # Paris, France (UCI dataset location)
+    longitude: 2.3522
+    cache_dir: "data/external/weather_cache"
+    variables:
+      - "temperature_2m"
+      - "relative_humidity_2m"
+      - "wind_speed_10m"
+      - "surface_pressure"
+      - "cloud_cover"
+    timezone: "Europe/Paris"
+
+# Model Configuration
+models:
+  # Classical Statistical Models
+  classical:
+    prophet:
+      enabled: true
+      params:
+        changepoint_prior_scale: 0.05
+        seasonality_prior_scale: 10.0
+        holidays_prior_scale: 10.0
+        yearly_seasonality: true
+        weekly_seasonality: true
+        daily_seasonality: true
+        interval_width: 0.95
+      horizons: [1, 6, 24, 168, 720, 2160]
+    
+    arima:
+      enabled: true
+      params:
+        order: [2, 1, 2]
+        seasonal_order: [1, 1, 1, 24]  # Daily seasonality
+        trend: "c"
+      horizons: [1, 6, 24, 168]
+  
+  # Machine Learning Models
+  ml:
+    lightgbm:
+      enabled: true
+      params:
+        objective: "regression"
+        metric: "rmse"
+        boosting_type: "gbdt"
+        num_leaves: 127
+        learning_rate: 0.05
+        feature_fraction: 0.8
+        bagging_fraction: 0.8
+        bagging_freq: 5
+        verbose: -1
+        n_estimators: 2000
+        early_stopping_rounds: 100
+      horizons: [1, 6, 24, 168, 720, 2160]
+    
+    xgboost:
+      enabled: true
+      params:
+        objective: "reg:squarederror"
+        eval_metric: "rmse"
+        max_depth: 8
+        learning_rate: 0.05
+        subsample: 0.8
+        colsample_bytree: 0.8
+        n_estimators: 2000
+        early_stopping_rounds: 100
+        verbosity: 0
+      horizons: [1, 6, 24, 168, 720, 2160]
+    
+    catboost:
+      enabled: true
+      params:
+        loss_function: "RMSE"
+        eval_metric: "RMSE"
+        depth: 8
+        learning_rate: 0.05
+        iterations: 2000
+        early_stopping_rounds: 100
+        verbose: false
+      horizons: [1, 6, 24, 168, 720, 2160]
+  
+  # Deep Learning Models
+  dl:
+    lstm:
+      enabled: true
+      params:
+        hidden_size: 128
+        num_layers: 2
+        dropout: 0.2
+        bidirectional: true
+        sequence_length: 168  # 1 week lookback
+        batch_size: 64
+        learning_rate: 0.001
+        epochs: 100
+        patience: 15
+      horizons: [1, 6, 24, 168, 720]
+    
+    nbeats:
+      enabled: true
+      params:
+        input_chunk_length: 168
+        output_chunk_length: 24
+        num_stacks: 10
+        num_blocks: 3
+        num_layers: 4
+        layer_widths: 256
+        dropout: 0.2
+        batch_size: 32
+        learning_rate: 0.001
+        epochs: 100
+        patience: 15
+      horizons: [1, 6, 24, 168]
+    
+    tft:
+      enabled: true
+      params:
+        input_chunk_length: 168
+        output_chunk_length: 24
+        hidden_size: 160
+        lstm_layers: 2
+        num_attention_heads: 4
+        dropout: 0.1
+        batch_size: 64
+        learning_rate: 0.001
+        epochs: 100
+        patience: 15
+      horizons: [1, 6, 24, 168, 720]
+
+# Ensemble Configuration
+ensemble:
+  enabled: true
+  methods:
+    - "weighted_average"
+    - "stacking"
+  weights:
+    # Default weights (will be optimized via validation)
+    prophet: 0.15
+    arima: 0.10
+    lightgbm: 0.25
+    xgboost: 0.20
+    catboost: 0.15
+    lstm: 0.075
+    nbeats: 0.05
+    tft: 0.025
+  stacking:
+    meta_learner: "ridge"
+    cv_folds: 5
+
+# Training Configuration
+training:
+  random_seed: 42
+  device: "auto"  # auto, cpu, cuda, mps
+  mixed_precision: true
+  gradient_accumulation_steps: 1
+  log_interval: 10
+  save_interval: 1
+  
+  # Cross-validation (walk-forward for time series)
+  cv:
+    method: "walk_forward"
+    n_splits: 5
+    test_size: 168  # 1 week
+    gap: 24  # 1 day gap between train/test
+    expanding_window: true
+  
+  # Hyperparameter optimization
+  hyperopt:
+    enabled: false  # Enable for production tuning
+    n_trials: 50
+    timeout: 3600  # seconds
+    sampler: "tpe"
+    pruner: "median"
+
+# Evaluation Configuration
+evaluation:
+  metrics:
+    - "mae"
+    - "mse"
+    - "rmse"
+    - "mape"
+    - "smape"
+    - "r2"
+    - "mase"  # Mean Absolute Scaled Error
+  per_horizon: true
+  per_series: false  # Single series (household)
+  statistical_tests:
+    - "diebold_mariano"
+  plots:
+    enabled: true
+    save_path: "reports/figures/"
+
+# MLflow Configuration
+mlflow:
+  enabled: true
+  tracking_uri: "http://localhost:5000"
+  experiment_name: "energy-forecasting"
+  artifact_location: "models/registry"
+  log_models: true
+  log_artifacts: true
+  tags:
+    project: "energy-forecasting"
+    dataset: "uci_household"
+    task: "multi-horizon-forecasting"
+
+# Serving Configuration (FastAPI)
+serving:
+  host: "0.0.0.0"
+  port: 8000
+  workers: 4
+  timeout: 30
+  max_batch_size: 32
+  enable_docs: true
+  rate_limit: "100/minute"
+  
+  # Model serving
+  model_registry: "models/registry"
+  default_model: "ensemble"
+  fallback_model: "lightgbm"
+  
+  # Caching
+  cache_enabled: true
+  cache_ttl: 300  # 5 minutes
+  cache_backend: "redis"  # redis, memory
+
+# Monitoring Configuration
+monitoring:
+  prometheus:
+    enabled: true
+    port: 9090
+    metrics_path: "/metrics"
+    pushgateway: ""  # Optional for batch jobs
+  
+  grafana:
+    enabled: true
+    port: 3000
+    admin_user: "admin"
+    admin_password: "${GRAFANA_PASSWORD}"
+    dashboards_path: "monitoring/grafana/dashboards"
+  
+  alertmanager:
+    enabled: true
+    port: 9093
+    config_path: "monitoring/alertmanager/alertmanager.yml"
+    receivers:
+      - name: "slack"
+        webhook_url: "${SLACK_WEBHOOK_URL}"
+      - name: "email"
+        smtp_smarthost: "${SMTP_HOST}"
+        smtp_auth_username: "${SMTP_USER}"
+        smtp_auth_password: "${SMTP_PASS}"
+  
+  # Drift Detection
+  drift:
+    enabled: true
+    method: "psi"  # Population Stability Index
+    threshold: 0.1
+    reference_window: 168  # 1 week
+    current_window: 24     # 1 day
+    features_to_monitor:
+      - "Global_active_power"
+      - "temperature_2m"
+      - "relative_humidity_2m"
+
+# Retraining Configuration
+retraining:
+  enabled: true
+  schedule: "0 2 * * 0"  # Weekly Sunday 2 AM (cron)
+  trigger:
+    type: "schedule"  # schedule, drift, data_volume, hybrid
+    drift_threshold: 0.15
+    min_new_samples: 1000
+  pipeline:
+    - "fetch_weather"
+    - "preprocess"
+    - "feature_engineering"
+    - "train_all_models"
+    - "evaluate"
+    - "register_best"
+    - "deploy"
+  notification:
+    on_success: true
+    on_failure: true
+    channels: ["slack", "email"]
+
+# Logging Configuration
+logging:
+  level: "INFO"
+  format: "json"
+  file: "logs/energy_forecasting.log"
+  max_size: "100MB"
+  backup_count: 10
+  structured: true
+
+# Paths
+paths:
+  data_raw: "data/raw"
+  data_processed: "data/processed"
+  data_external: "data/external"
+  models_registry: "models/registry"
+  models_checkpoints: "models/checkpoints"
+  logs: "logs"
+  reports: "reports"
+  config: "configs"

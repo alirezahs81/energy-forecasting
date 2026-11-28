@@ -1,0 +1,95 @@
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv/
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Data (large files)
+data/raw/*.csv
+data/raw/*.txt
+data/processed/*.parquet
+data/external/weather_cache/*.parquet
+
+# Models
+models/*.joblib
+models/*.pkl
+models/registry/*.joblib
+models/checkpoints/*.pt
+models/checkpoints/*.ckpt
+
+# Logs
+logs/*.log
+*.log
+
+# Reports
+reports/figures/
+reports/evaluation/
+reports/backtest/
+
+# Jupyter
+.ipynb_checkpoints
+
+# Docker
+.dockerignore
+Dockerfile*
+docker-compose*.yml
+
+# Kubernetes
+k8s/
+
+# Monitoring
+monitoring/
+
+# Docs
+docs/
+
+# CI/CD
+.github/
+
+# Tests
+tests/
+
+# Scripts (not needed in production image)
+scripts/
+
+# Notebooks
+notebooks/
+
+# Temporary
+*.tmp
+*.temp
+temp/
+
+# Secrets
+*.pem
+*.key
+*.crt
+.env
+.env.*
+*.secret

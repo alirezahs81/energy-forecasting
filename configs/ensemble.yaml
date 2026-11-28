@@ -1,0 +1,47 @@
+# Ensemble Configuration
+
+ensemble:
+  enabled: true
+  methods:
+    - "weighted_average"
+    - "stacking"
+  
+  # Default weights (will be optimized on validation)
+  weights:
+    prophet: 0.15
+    arima: 0.10
+    lightgbm: 0.25
+    xgboost: 0.20
+    catboost: 0.15
+    lstm: 0.075
+    nbeats: 0.05
+    tft: 0.025
+
+  # Weight optimization
+  optimize_weights: true
+  weight_bounds: [0.01, 1.0]  # min, max
+  optimization_metric: "mae"
+  optimization_method: "SLSQP"
+
+  # Stacking
+  stacking:
+    meta_learner: "ridge"
+    meta_learner_params:
+      alpha: 1.0
+    cv_folds: 5
+    use_features_in_meta: false
+    use_probas: false
+
+  # Dynamic weighting
+  dynamic:
+    enabled: false
+    window_size: 168  # 1 week
+    performance_metric: "mae"
+    min_weight: 0.01
+    update_frequency: 24
+
+  # Horizon-specific weights
+  horizon_specific:
+    enabled: true
+    optimize_per_horizon: true
+    horizons: [1, 6, 24, 168, 720, 2160]

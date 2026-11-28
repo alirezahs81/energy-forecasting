@@ -1,0 +1,140 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: energy-forecasting-api
+  namespace: energy-forecasting
+  labels:
+    app: energy-forecasting-api
+    version: v1.0.0
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: energy-forecasting-api
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: energy-forecasting-api
+        version: v1.0.0
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: energy-forecasting-api
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+      - name: api
+        image: your-registry/energy-forecasting-api:v1.0.0
+        imagePullPolicy: Always
+        ports:
+        - name: http
+          containerPort: 8000
+          protocol: TCP
+        envFrom:
+        - secretRef:
+            name: energy-forecasting-secrets
+        env:
+        - name: CONFIG_PATH
+          value: "configs/base.yaml"
+        - name: MODEL_REGISTRY
+          value: "/models/registry"
+        - name: SERVING_HOST
+          value: "0.0.0.0"
+        - name: SERVING_PORT
+          value: "8000"
+        - name: SERVING_WORKERS
+          value: "4"
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow.monitoring.svc.cluster.local:5000"
+        resources:
+          requests:
+            memory: "2Gi"
+            cpu: "1000m"
+          limits:
+            memory: "4Gi"
+            cpu: "2000m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        volumeMounts:
+        - name: models
+          mountPath: /models
+          readOnly: true
+        - name: config
+          mountPath: /app/configs
+          readOnly: true
+      volumes:
+      - name: models
+        persistentVolumeClaim:
+          claimName: models-pvc
+      - name: config
+        configMap:
+          name: energy-forecasting-config
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - energy-forecasting-api
+              topologyKey: kubernetes.io/hostname
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app: energy-forecasting-api
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: energy-forecasting-api
+  namespace: energy-forecasting
+  labels:
+    app: energy-forecasting-api
+spec:
+  selector:
+    app: energy-forecasting-api
+  ports:
+  - name: http
+    port: 80
+    targetPort: 8000
+    protocol: TCP
+  type: ClusterIP
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: energy-forecasting-config
+  namespace: energy-forecasting
+data:
+  base.yaml: |
+    # Main configuration - mounted from ConfigMap
+    # Override with environment variables as needed

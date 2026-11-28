@@ -1,0 +1,40 @@
+# LightGBM Model Configuration
+# Override base config for LightGBM-specific settings
+
+models:
+  ml:
+    lightgbm:
+      enabled: true
+      params:
+        # Core
+        objective: "regression"
+        metric: "rmse"
+        boosting_type: "gbdt"
+        # Tree structure
+        num_leaves: 127
+        max_depth: -1  # no limit
+        min_child_samples: 20
+        min_child_weight: 0.001
+        min_split_gain: 0.0
+        # Regularization
+        reg_alpha: 0.1
+        reg_lambda: 0.1
+        # Sampling
+        feature_fraction: 0.8
+        bagging_fraction: 0.8
+        bagging_freq: 5
+        # Learning
+        learning_rate: 0.05
+        n_estimators: 2000
+        early_stopping_rounds: 100
+        # System
+        verbose: -1
+        n_jobs: -1
+        random_state: 42
+        # Categorical
+        cat_smooth: 10
+        cat_l2: 10
+      # Multi-horizon settings
+      horizons: [1, 6, 24, 168, 720, 2160]
+      # Categorical features (auto-detected if not specified)
+      categorical_features: []

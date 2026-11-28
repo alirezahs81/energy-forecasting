@@ -1,0 +1,114 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.pkg
+*.deb
+*.tar.gz
+*.zip
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+cover/
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# Virtual Environments
+venv/
+env/
+ENV/
+.venv/
+
+# Model files & Data outputs (can be large)
+data/raw/*.csv
+data/raw/*.txt
+data/processed/*.parquet
+data/external/weather_cache/*.parquet
+models/*.joblib
+models/*.pkl
+models/registry/*.joblib
+models/checkpoints/*.pt
+models/checkpoints/*.ckpt
+
+# Logs
+logs/*.log
+*.log
+
+# Reports
+reports/figures/
+reports/evaluation/
+reports/backtest/
+
+# IDEs and Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Docker
+.docker/
+
+# MLflow
+mlflow/
+mlruns/
+
+# Profiling
+*.prof
+*.pstats
+
+# Temporary files
+*.tmp
+*.temp
+temp/
+
+# Secrets
+*.pem
+*.key
+*.crt
+secrets/

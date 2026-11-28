@@ -1,0 +1,234 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: energy-forecasting-alerts
+  namespace: monitoring
+  labels:
+    release: prometheus
+spec:
+  groups:
+  - name: energy-forecasting-api
+    interval: 30s
+    rules:
+    - alert: APIDown
+      expr: up{job="energy-forecasting-api"} == 0
+      for: 1m
+      labels:
+        severity: critical
+        team: ml-platform
+      annotations:
+        summary: "Energy Forecasting API is down"
+        description: "API has been down for more than 1 minute"
+        runbook_url: "https://github.com/alirezahs81/energy-forecasting/blob/main/docs/runbooks/api-down.md"
+
+    - alert: APIHighLatency
+      expr: histogram_quantile(0.95, rate(energy_forecasting_prediction_latency_seconds_bucket{job="energy-forecasting-api"}[5m])) > 1
+      for: 5m
+      labels:
+        severity: warning
+        team: ml-platform
+      annotations:
+        summary: "High prediction latency"
+        description: "P95 latency is {{ $value }}s for model {{ $labels.model }}"
+        runbook_url: "https://github.com/alirezahs81/energy-forecasting/blob/main/docs/runbooks/high-latency.md"
+
+    - alert: APIHighErrorRate
+      expr: |
+        sum(rate(energy_forecasting_predictions_total{status="error"}[5m])) by (model)
+        /
+        sum(rate(energy_forecasting_predictions_total[5m])) by (model)
+        > 0.05
+      for: 5m
+      labels:
+        severity: critical
+        team: ml-platform
+      annotations:
+        summary: "High prediction error rate"
+        description: "Error rate is {{ $value | humanizePercentage }} for model {{ $labels.model }}"
+        runbook_url: "https://github.com/alirezahs81/energy-forecasting/blob/main/docs/runbooks/high-error-rate.md"
+
+    - alert: ModelNotLoaded
+      expr: energy_forecasting_active_models < 1
+      for: 1m
+      labels:
+        severity: critical
+        team: ml-platform
+      annotations:
+        summary: "No models loaded"
+        description: "No forecasting models are currently loaded in the API"
+        runbook_url: "https://github.com/alirezahs81/energy-forecasting/blob/main/docs/runbooks/no-models-loaded.md"
+
+  - name: model-performance
+    interval: 60s
+    rules:
+    - alert: ModelMAEDegraded
+      expr: |
+        energy_forecasting_model_mae{dataset="test"} > 1.5 * energy_forecasting_model_mae{dataset="val"}
+      for: 15m
+      labels:
+        severity: warning
+        team: ml-platform
+      annotations:
+        summary: "Model MAE degraded on test set"
+        description: "Test MAE ({{ $value }}) is 1.5x validation MAE for model {{ $labels.model }} horizon {{ $labels.horizon }}"
+        runbook_url: "https://github.com/alirezahs81/energy-forecasting/blob/main/docs/runbooks/model-degraded.md"
+
+    - alert: ModelRMSEDegraded
+      expr: |
+        energy_forecasting_model_rmse{dataset="test"} > 1.5 * energy_forecasting_model_rmse{dataset="val"}
+      for: 15m
+      labels:
+        severity: warning
+        team: ml-platform
+      annotations:
+        summary: "Model RMSE degraded on test set"
+        description: "Test RMSE ({{ $value }}) is 1.5x validation RMSE for model {{ $labels.model }} horizon {{ $labels.horizon }}"
+
+    - alert: ModelLowR2
+      expr: energy_forecasting_model_r2{dataset="test"} < 0.3
+      for: 15m
+      labels:
+        severity: warning
+        team: ml-platform
+      annotations:
+        summary: "Model R2 below threshold"
+        description: "Test R2 is {{ $value }} for model {{ $labels.model }} horizon {{ $labels.horizon }}"
+        runbook_url: "https://github.com/alirezahs81/energy-forecasting/blob/main/docs/runbooks/low-r2.md"
+
+  - name: data-quality
+    interval: 60s
+    rules:
+    - alert: DataDriftDetected
+      expr: energy_forecasting_data_drift_detected == 1
+      for: 5m
+      labels:
+        severity: warning
+        team: data-engineering
+      annotations:
+        summary: "Data drift detected"
+        description: "Drift detected by {{ $labels.detector }} for feature {{ $labels.feature }}"
+        runbook_url: "https://github.com/alirezahs81/energy-forecasting/blob/main/docs/runbooks/data-drift.md"
+
+    - alert: HighPSIScore
+      expr: energy_forecasting_data_drift_score{detector="psi"} > 0.2
+      for: 15m
+      labels:
+        severity: warning
+        team: data-engineering
+      annotations:
+        summary: "High PSI score"
+        description: "PSI score is {{ $value }} for feature {{ $labels.feature }}"
+        runbook_url: "https://github.com/alirezahs81/energy-forecasting/blob/main/docs/runbooks/high-psi.md"
+
+    - alert: HighMissingData
+      expr: energy_forecasting_feature_statistics{statistic="missing_pct"} > 10
+      for: 15m
+      labels:
+        severity: warning
+        team: data-engineering
+      annotations:
+        summary: "High missing data percentage"
+        description: "Feature {{ $labels.feature }} has {{ $value }}% missing values"
+        runbook_url: "https://github.com/alirezahs81/energy-forecasting/blob/main/docs/runbooks/high-missing.md"
+
+  - name: system-health
+    interval: 30s
+    rules:
+    - alert: HighCPUUsage
+      expr: 100 - (avg by(instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+      for: 5m
+      labels:
+        severity: warning
+        team: infra
+      annotations:
+        summary: "High CPU usage"
+        description: "CPU usage is {{ $value }}% on {{ $labels.instance }}"
+        runbook_url: "https://github.com/alirezahs81/energy-forecasting/blob/main/docs/runbooks/high-cpu.md"
+
+    - alert: HighMemoryUsage
+      expr: (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) / node_memory_MemTotal_bytes * 100 > 85
+      for: 5m
+      labels:
+        severity: warning
+        team: infra
+      annotations:
+        summary: "High memory usage"
+        description: "Memory usage is {{ $value }}% on {{ $labels.instance }}"
+        runbook_url: "https://github.com/alirezahs81/energy-forecasting/blob/main/docs/runbooks/high-memory.md"
+
+    - alert: DiskSpaceLow
+      expr: (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100 < 10
+      for: 5m
+      labels:
+        severity: critical
+        team: infra
+      annotations:
+        summary: "Low disk space"
+        description: "Disk space is {{ $value }}% available on {{ $labels.instance }}"
+        runbook_url: "https://github.com/alirezahs81/energy-forecasting/blob/main/docs/runbooks/disk-space-low.md"
+
+    - alert: ContainerRestarted
+      expr: increase(container_start_time_seconds[5m]) > 0
+      for: 1m
+      labels:
+        severity: info
+        team: infra
+      annotations:
+        summary: "Container restarted"
+        description: "Container {{ $labels.name }} restarted"
+
+  - name: gpu-health
+    interval: 30s
+    rules:
+    - alert: GPUMemoryHigh
+      expr: (energy_forecasting_gpu_memory_bytes / 1024 / 1024 / 1024) > 10
+      for: 5m
+      labels:
+        severity: warning
+        team: ml-platform
+      annotations:
+        summary: "High GPU memory usage"
+        description: "GPU {{ $labels.device }} memory usage is {{ $value }} GB"
+
+    - alert: GPULowUtilization
+      expr: energy_forecasting_gpu_utilization_percent < 10
+      for: 15m
+      labels:
+        severity: info
+        team: ml-platform
+      annotations:
+        summary: "Low GPU utilization"
+        description: "GPU {{ $labels.device }} utilization is {{ $value }}%"
+
+  - name: training-pipeline
+    interval: 60s
+    rules:
+    - alert: TrainingFailed
+      expr: increase(energy_forecasting_retrain_trigger_total{trigger_type="manual"}[1h]) > 0
+      for: 1m
+      labels:
+        severity: info
+        team: ml-platform
+      annotations:
+        summary: "Manual retraining triggered"
+        description: "Manual retraining was triggered"
+
+    - alert: RetrainingLongDuration
+      expr: energy_forecasting_retrain_duration_seconds > 3600
+      for: 1m
+      labels:
+        severity: warning
+        team: ml-platform
+      annotations:
+        summary: "Retraining taking too long"
+        description: "Retraining duration is {{ $value | humanizeDuration }} for model {{ $labels.model }}"
+
+    - alert: NoRecentRetraining
+      expr: time() - max by(trigger_type) (energy_forecasting_retrain_trigger_total) > 604800
+      for: 1h
+      labels:
+        severity: warning
+        team: ml-platform
+      annotations:
+        summary: "No retraining in 7 days"
+        description: "No retraining has occurred in the last 7 days"

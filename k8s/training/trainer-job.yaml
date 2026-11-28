@@ -1,0 +1,113 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: energy-forecasting-trainer
+  namespace: energy-forecasting
+  labels:
+    app: energy-forecasting-trainer
+    component: training
+spec:
+  ttlSecondsAfterFinished: 86400  # 24 hours
+  backoffLimit: 3
+  activeDeadlineSeconds: 7200  # 2 hours max
+  template:
+    metadata:
+      labels:
+        app: energy-forecasting-trainer
+        component: training
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: energy-forecasting-trainer
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+      - name: trainer
+        image: your-registry/energy-forecasting-trainer:v1.0.0
+        imagePullPolicy: Always
+        command: ["python", "scripts/train.py"]
+        args:
+        - "--config"
+        - "configs/base.yaml"
+        - "--output-dir"
+        - "models/registry"
+        - "--ensemble"
+        - "--backtest"
+        env:
+        - name: CONFIG_PATH
+          value: "configs/base.yaml"
+        - name: MODEL_REGISTRY
+          value: "/models/registry"
+        - name: MLFLOW_TRACKING_URI
+          value: "http://mlflow.monitoring.svc.cluster.local:5000"
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0"
+        - name: PYTORCH_CUDA_ALLOC_CONF
+          value: "max_split_size_mb:512"
+        resources:
+          requests:
+            nvidia.com/gpu: 1
+            memory: "16Gi"
+            cpu: "8"
+          limits:
+            nvidia.com/gpu: 1
+            memory: "32Gi"
+            cpu: "16"
+        volumeMounts:
+        - name: models
+          mountPath: /models
+        - name: data
+          mountPath: /app/data
+        - name: config
+          mountPath: /app/configs
+          readOnly: true
+        - name: shm
+          mountPath: /dev/shm
+      restartPolicy: OnFailure
+      volumes:
+      - name: models
+        persistentVolumeClaim:
+          claimName: models-pvc
+      - name: data
+        persistentVolumeClaim:
+          claimName: data-pvc
+      - name: config
+        configMap:
+          name: energy-forecasting-config
+      - name: shm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 4Gi
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: nvidia.com/gpu.present
+                operator: Exists
+              - key: nvidia.com/gpu.product
+                operator: In
+                values:
+                - NVIDIA-A100
+                - NVIDIA-V100
+                - NVIDIA-T4
+                - NVIDIA-RTX-3090
+                - NVIDIA-RTX-4090
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+              - key: app
+                operator: In
+                values:
+                - energy-forecasting-trainer
+            topologyKey: kubernetes.io/hostname
+      tolerations:
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
+      priorityClassName: high-priority

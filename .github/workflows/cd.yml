@@ -1,0 +1,194 @@
+name: CD Pipeline
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Deployment environment'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+      version:
+        description: 'Version to deploy (tag or latest)'
+        required: false
+        default: 'latest'
+
+env:
+  REGISTRY: docker.io
+  IMAGE_NAME_API: ${{ secrets.DOCKERHUB_USERNAME }}/energy-forecasting-api
+  IMAGE_NAME_TRAINER: ${{ secrets.DOCKERHUB_USERNAME }}/energy-forecasting-trainer
+
+jobs:
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    environment: staging
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'staging')
+    timeout-minutes: 30
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Set up kubectl
+        uses: azure/k8s-set-context@v4
+        with:
+          kubeconfig: ${{ secrets.KUBECONFIG_STAGING }}
+      
+      - name: Set image tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" == "release" ]; then
+            echo "tag=${{ github.event.release.tag_name }}" >> $GITHUB_OUTPUT
+          else
+            echo "tag=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
+          fi
+      
+      - name: Deploy API to Staging
+        uses: azure/k8s-deploy@v5
+        with:
+          manifests: |
+            k8s/staging/api-deployment.yaml
+            k8s/staging/api-service.yaml
+            k8s/staging/api-ingress.yaml
+          images: |
+            ${{ env.IMAGE_NAME_API }}:${{ steps.tag.outputs.tag }}
+          namespace: energy-forecasting-staging
+      
+      - name: Deploy Monitoring to Staging
+        uses: azure/k8s-deploy@v5
+        with:
+          manifests: |
+            k8s/staging/monitoring/
+          namespace: monitoring-staging
+      
+      - name: Wait for rollout
+        run: |
+          kubectl rollout status deployment/energy-forecasting-api -n energy-forecasting-staging --timeout=300s
+      
+      - name: Run smoke tests
+        run: |
+          sleep 30
+          curl -f https://staging-api.energy-forecasting.local/health || exit 1
+      
+      - name: Notify deployment
+        if: always()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: ${{ job.status }}
+          fields: repo,message,commit,author,action,eventName,ref,workflow
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+  deploy-production:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    environment: production
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production')
+    needs: deploy-staging
+    timeout-minutes: 30
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Set up kubectl
+        uses: azure/k8s-set-context@v4
+        with:
+          kubeconfig: ${{ secrets.KUBECONFIG_PRODUCTION }}
+      
+      - name: Set image tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" == "release" ]; then
+            echo "tag=${{ github.event.release.tag_name }}" >> $GITHUB_OUTPUT
+          else
+            echo "tag=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
+          fi
+      
+      - name: Deploy API to Production (Blue-Green)
+        uses: azure/k8s-deploy@v5
+        with:
+          manifests: |
+            k8s/production/api-deployment-blue.yaml
+            k8s/production/api-deployment-green.yaml
+            k8s/production/api-service.yaml
+            k8s/production/api-ingress.yaml
+          images: |
+            ${{ env.IMAGE_NAME_API }}:${{ steps.tag.outputs.tag }}
+          namespace: energy-forecasting-production
+          strategy: blue-green
+      
+      - name: Deploy Monitoring to Production
+        uses: azure/k8s-deploy@v5
+        with:
+          manifests: |
+            k8s/production/monitoring/
+          namespace: monitoring-production
+      
+      - name: Wait for rollout
+        run: |
+          kubectl rollout status deployment/energy-forecasting-api-green -n energy-forecasting-production --timeout=300s
+      
+      - name: Run smoke tests
+        run: |
+          sleep 30
+          curl -f https://api.energy-forecasting.local/health || exit 1
+      
+      - name: Switch traffic to green
+        run: |
+          kubectl patch service energy-forecasting-api -n energy-forecasting-production -p '{"spec":{"selector":{"version":"green"}}}'
+      
+      - name: Wait and verify
+        run: |
+          sleep 60
+          curl -f https://api.energy-forecasting.local/health || exit 1
+      
+      - name: Cleanup blue deployment
+        run: |
+          kubectl delete deployment energy-forecasting-api-blue -n energy-forecasting-production || true
+      
+      - name: Notify deployment
+        if: always()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: ${{ job.status }}
+          fields: repo,message,commit,author,action,eventName,ref,workflow
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+  rollback:
+    name: Rollback Production
+    runs-on: ubuntu-latest
+    environment: production
+    if: failure() && needs.deploy-production.result == 'failure'
+    needs: deploy-production
+    timeout-minutes: 15
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Set up kubectl
+        uses: azure/k8s-set-context@v4
+        with:
+          kubeconfig: ${{ secrets.KUBECONFIG_PRODUCTION }}
+      
+      - name: Rollback to blue
+        run: |
+          kubectl patch service energy-forecasting-api -n energy-forecasting-production -p '{"spec":{"selector":{"version":"blue"}}}'
+          kubectl rollout status deployment/energy-forecasting-api-blue -n energy-forecasting-production --timeout=120s
+      
+      - name: Notify rollback
+        uses: 8398a7/action-slack@v3
+        with:
+          status: failure
+          fields: repo,message,commit,author,action,eventName,ref,workflow
+          text: "🔴 Production deployment failed, rolled back to previous version"
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

@@ -1,0 +1,150 @@
+global:
+  resolve_timeout: 5m
+  smtp_smarthost: '${SMTP_HOST}'
+  smtp_from: 'alertmanager@energy-forecasting.local'
+  smtp_auth_username: '${SMTP_USER}'
+  smtp_auth_password: '${SMTP_PASS}'
+  smtp_require_tls: true
+
+# Route configuration
+route:
+  group_by: ['alertname', 'severity']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  receiver: 'default'
+  routes:
+    # Critical alerts - immediate notification
+    - match:
+        severity: critical
+      receiver: 'critical-alerts'
+      group_wait: 0s
+      repeat_interval: 1h
+      
+    # Warning alerts - batched notification
+    - match:
+        severity: warning
+      receiver: 'warning-alerts'
+      group_wait: 30s
+      repeat_interval: 4h
+      
+    # Info alerts - daily digest
+    - match:
+        severity: info
+      receiver: 'info-alerts'
+      group_wait: 5m
+      repeat_interval: 24h
+
+# Receivers
+receivers:
+  # Default receiver (fallback)
+  - name: 'default'
+    email_configs:
+      - to: '${ALERT_EMAIL:-team@energy-forecasting.local}'
+        send_resolved: true
+        headers:
+          subject: "[Energy Forecasting] {{ .GroupLabels.alertname }}"
+    slack_configs:
+      - api_url: '${SLACK_WEBHOOK_URL}'
+        channel: '#alerts'
+        send_resolved: true
+        title: "{{ .GroupLabels.alertname }}"
+        text: |
+          {{ range .Alerts }}
+          *Alert:* {{ .Labels.alertname }}
+          *Severity:* {{ .Labels.severity }}
+          *Summary:* {{ .Annotations.summary }}
+          *Description:* {{ .Annotations.description }}
+          {{ end }}
+
+  # Critical alerts - immediate
+  - name: 'critical-alerts'
+    email_configs:
+      - to: '${CRITICAL_ALERT_EMAIL:-oncall@energy-forecasting.local}'
+        send_resolved: true
+        headers:
+          subject: "[CRITICAL] Energy Forecasting - {{ .GroupLabels.alertname }}"
+    slack_configs:
+      - api_url: '${SLACK_WEBHOOK_URL}'
+        channel: '#critical-alerts'
+        send_resolved: true
+        title: "🚨 CRITICAL: {{ .GroupLabels.alertname }}"
+        text: |
+          {{ range .Alerts }}
+          *Alert:* {{ .Labels.alertname }}
+          *Severity:* {{ .Labels.severity }}
+          *Summary:* {{ .Annotations.summary }}
+          *Description:* {{ .Annotations.description }}
+          *Instance:* {{ .Labels.instance }}
+          {{ end }}
+        actions:
+          - type: button
+            text: "View in Grafana"
+            url: "http://grafana:3000/d/energy-forecasting"
+    pagerduty_configs:
+      - service_key: '${PAGERDUTY_KEY}'
+        severity: critical
+        description: "{{ .GroupLabels.alertname }} - {{ .Annotations.summary }}"
+
+  # Warning alerts
+  - name: 'warning-alerts'
+    email_configs:
+      - to: '${WARNING_ALERT_EMAIL:-team@energy-forecasting.local}'
+        send_resolved: true
+        headers:
+          subject: "[WARNING] Energy Forecasting - {{ .GroupLabels.alertname }}"
+    slack_configs:
+      - api_url: '${SLACK_WEBHOOK_URL}'
+        channel: '#warnings'
+        send_resolved: true
+        title: "⚠️ WARNING: {{ .GroupLabels.alertname }}"
+        text: |
+          {{ range .Alerts }}
+          *Alert:* {{ .Labels.alertname }}
+          *Severity:* {{ .Labels.severity }}
+          *Summary:* {{ .Annotations.summary }}
+          *Description:* {{ .Annotations.description }}
+          {{ end }}
+
+  # Info alerts (daily digest)
+  - name: 'info-alerts'
+    email_configs:
+      - to: '${INFO_ALERT_EMAIL:-team@energy-forecasting.local}'
+        send_resolved: true
+        headers:
+          subject: "[INFO] Energy Forecasting Daily Digest"
+    slack_configs:
+      - api_url: '${SLACK_WEBHOOK_URL}'
+        channel: '#info-alerts'
+        send_resolved: true
+        title: "ℹ️ Daily Digest - {{ .GroupLabels.alertname }}"
+        text: |
+          {{ range .Alerts }}
+          *Alert:* {{ .Labels.alertname }}
+          *Summary:* {{ .Annotations.summary }}
+          {{ end }}
+
+# Inhibit rules
+inhibit_rules:
+  # Inhibit warnings if critical alert is firing
+  - source_match:
+      severity: 'critical'
+    target_match:
+      severity: 'warning'
+    equal: ['alertname', 'instance']
+
+  # Inhibit info if warning or critical is firing
+  - source_match:
+      severity: 'warning'
+    target_match:
+      severity: 'info'
+    equal: ['alertname', 'instance']
+
+# Mute time intervals (for maintenance windows)
+mute_time_intervals:
+  - name: 'maintenance-weekend'
+    time_intervals:
+      - times:
+          - start_time: '22:00'
+            end_time: '06:00'
+        weekdays: ['saturday', 'sunday']

@@ -1,0 +1,27 @@
+# Prophet Model Configuration
+# Override base config for Prophet-specific settings
+
+models:
+  classical:
+    prophet:
+      enabled: true
+      params:
+        # Trend flexibility
+        changepoint_prior_scale: 0.05
+        # Seasonality
+        seasonality_prior_scale: 10.0
+        holidays_prior_scale: 10.0
+        yearly_seasonality: true
+        weekly_seasonality: true
+        daily_seasonality: true
+        # Uncertainty
+        interval_width: 0.95
+        # Seasonality mode
+        seasonality_mode: "additive"  # or "multiplicative"
+        # Additional regressors (added dynamically)
+        extra_regressors: []
+      # Multi-horizon settings
+      horizons: [1, 6, 24, 168, 720, 2160]
+      # Training
+      fit_algorithm: "LBFGS"  # or "Newton"
+      uncertainty_samples: 1000

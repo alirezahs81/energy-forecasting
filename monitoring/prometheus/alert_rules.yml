@@ -1,0 +1,214 @@
+groups:
+  - name: energy-forecasting-api
+    interval: 30s
+    rules:
+      # API Health
+      - alert: APIDown
+        expr: up{job="energy-forecasting-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Energy Forecasting API is down"
+          description: "API has been down for more than 1 minute"
+
+      # High Latency
+      - alert: APIHighLatency
+        expr: histogram_quantile(0.95, rate(energy_forecasting_prediction_latency_seconds_bucket[5m])) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High prediction latency"
+          description: "P95 latency is {{ $value }}s for model {{ $labels.model }}"
+
+      # High Error Rate
+      - alert: APIHighErrorRate
+        expr: |
+          sum(rate(energy_forecasting_predictions_total{status="error"}[5m])) by (model)
+          /
+          sum(rate(energy_forecasting_predictions_total[5m])) by (model)
+          > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High prediction error rate"
+          description: "Error rate is {{ $value | humanizePercentage }} for model {{ $labels.model }}"
+
+      # Model Not Loaded
+      - alert: ModelNotLoaded
+        expr: energy_forecasting_active_models < 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No models loaded"
+          description: "No forecasting models are currently loaded in the API"
+
+  - name: model-performance
+    interval: 60s
+    rules:
+      # Model MAE Degradation
+      - alert: ModelMAEDegraded
+        expr: |
+          energy_forecasting_model_mae{dataset="test"} > 1.5 * energy_forecasting_model_mae{dataset="val"}
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Model MAE degraded on test set"
+          description: "Test MAE ({{ $value }}) is 1.5x validation MAE for model {{ $labels.model }} horizon {{ $labels.horizon }}"
+
+      # Model RMSE Degradation
+      - alert: ModelRMSEDegraded
+        expr: |
+          energy_forecasting_model_rmse{dataset="test"} > 1.5 * energy_forecasting_model_rmse{dataset="val"}
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Model RMSE degraded on test set"
+          description: "Test RMSE ({{ $value }}) is 1.5x validation RMSE for model {{ $labels.model }} horizon {{ $labels.horizon }}"
+
+      # Low R2
+      - alert: ModelLowR2
+        expr: energy_forecasting_model_r2{dataset="test"} < 0.3
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Model R2 below threshold"
+          description: "Test R2 is {{ $value }} for model {{ $labels.model }} horizon {{ $labels.horizon }}"
+
+  - name: data-quality
+    interval: 60s
+    rules:
+      # Data Drift Detected
+      - alert: DataDriftDetected
+        expr: energy_forecasting_data_drift_detected == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Data drift detected"
+          description: "Drift detected by {{ $labels.detector }} for feature {{ $labels.feature }}"
+
+      # High PSI Score
+      - alert: HighPSIScore
+        expr: energy_forecasting_data_drift_score{detector="psi"} > 0.2
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High PSI score"
+          description: "PSI score is {{ $value }} for feature {{ $labels.feature }}"
+
+      # Missing Data
+      - alert: HighMissingData
+        expr: energy_forecasting_feature_statistics{statistic="missing_pct"} > 10
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High missing data percentage"
+          description: "Feature {{ $labels.feature }} has {{ $value }}% missing values"
+
+  - name: system-health
+    interval: 30s
+    rules:
+      # High CPU Usage
+      - alert: HighCPUUsage
+        expr: 100 - (avg by(instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage"
+          description: "CPU usage is {{ $value }}% on {{ $labels.instance }}"
+
+      # High Memory Usage
+      - alert: HighMemoryUsage
+        expr: (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) / node_memory_MemTotal_bytes * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage"
+          description: "Memory usage is {{ $value }}% on {{ $labels.instance }}"
+
+      # Disk Space Low
+      - alert: DiskSpaceLow
+        expr: (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100 < 10
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Low disk space"
+          description: "Disk space is {{ $value }}% available on {{ $labels.instance }}"
+
+      # Container Restart
+      - alert: ContainerRestarted
+        expr: increase(container_start_time_seconds[5m]) > 0
+        for: 1m
+        labels:
+          severity: info
+        annotations:
+          summary: "Container restarted"
+          description: "Container {{ $labels.name }} restarted"
+
+  - name: training-pipeline
+    interval: 60s
+    rules:
+      # Training Failed
+      - alert: TrainingFailed
+        expr: increase(energy_forecasting_retrain_trigger_total{trigger_type="manual"}[1h]) > 0
+        for: 1m
+        labels:
+          severity: info
+        annotations:
+          summary: "Manual retraining triggered"
+          description: "Manual retraining was triggered"
+
+      # Retraining Duration Too Long
+      - alert: RetrainingLongDuration
+        expr: energy_forecasting_retrain_duration_seconds > 3600
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Retraining taking too long"
+          description: "Retraining duration is {{ $value | humanizeDuration }} for model {{ $labels.model }}"
+
+      # No Models Retrained Recently
+      - alert: NoRecentRetraining
+        expr: time() - max by(trigger_type) (energy_forecasting_retrain_trigger_total) > 604800
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "No retraining in 7 days"
+          description: "No retraining has occurred in the last 7 days"
+
+  - name: gpu-health
+    interval: 30s
+    rules:
+      # GPU Memory High
+      - alert: GPUMemoryHigh
+        expr: (energy_forecasting_gpu_memory_bytes / 1024 / 1024 / 1024) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High GPU memory usage"
+          description: "GPU {{ $labels.device }} memory usage is {{ $value }} GB"
+
+      # GPU Utilization Low (during training)
+      - alert: GPULowUtilization
+        expr: energy_forecasting_gpu_utilization_percent < 10
+        for: 15m
+        labels:
+          severity: info
+        annotations:
+          summary: "Low GPU utilization"
+          description: "GPU {{ $labels.device }} utilization is {{ $value }}%"

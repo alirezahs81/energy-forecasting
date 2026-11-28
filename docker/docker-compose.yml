@@ -1,0 +1,139 @@
+version: '3.8'
+
+services:
+  # Main API service
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.serve
+    container_name: energy-forecasting-api
+    ports:
+      - "8000:8000"
+    environment:
+      - CONFIG_PATH=configs/base.yaml
+      - MODEL_REGISTRY=models/registry
+      - SERVING_HOST=0.0.0.0
+      - SERVING_PORT=8000
+      - SERVING_WORKERS=4
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - GRAFANA_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL}
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASS=${SMTP_PASS}
+    volumes:
+      - ../data:/app/data
+      - ../models:/app/models
+      - ../logs:/app/logs
+      - ../reports:/app/reports
+    depends_on:
+      - mlflow
+      - redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: '4'
+          memory: 4G
+        reservations:
+          cpus: '2'
+          memory: 2G
+
+  # MLflow tracking server
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.9.0
+    container_name: energy-forecasting-mlflow
+    ports:
+      - "5000:5000"
+    environment:
+      - MLFLOW_TRACKING_URI=sqlite:///mlflow.db
+      - MLFLOW_ARTIFACT_ROOT=/mlflow/artifacts
+    volumes:
+      - ../mlflow:/mlflow
+    command: >
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri sqlite:///mlflow/mlflow.db
+      --default-artifact-root /mlflow/artifacts
+    restart: unless-stopped
+
+  # Redis for caching
+  redis:
+    image: redis:7-alpine
+    container_name: energy-forecasting-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    restart: unless-stopped
+
+  # Training service (run on demand)
+  trainer:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.train
+    container_name: energy-forecasting-trainer
+    environment:
+      - CONFIG_PATH=configs/base.yaml
+      - MODEL_REGISTRY=models/registry
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - CUDA_VISIBLE_DEVICES=0
+    volumes:
+      - ../data:/app/data
+      - ../models:/app/models
+      - ../logs:/app/logs
+      - ../reports:/app/reports
+    depends_on:
+      - mlflow
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    profiles:
+      - training
+
+  # Retraining scheduler
+  retrain-scheduler:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: energy-forecasting-retrain
+    environment:
+      - CONFIG_PATH=configs/base.yaml
+      - MODEL_REGISTRY=models/registry
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+    volumes:
+      - ../data:/app/data
+      - ../models:/app/models
+      - ../logs:/app/logs
+    entrypoint: >
+      /bin/bash -c "
+      while true; do
+        python scripts/retrain.py --force;
+        sleep 604800;  # Weekly (7 days)
+      done
+      "
+    depends_on:
+      - mlflow
+    restart: unless-stopped
+    profiles:
+      - scheduling
+
+volumes:
+  redis_data:
+  mlflow_data:
+
+networks:
+  default:
+    name: energy-forecasting-network

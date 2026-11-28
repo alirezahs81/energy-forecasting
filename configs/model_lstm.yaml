@@ -1,0 +1,37 @@
+# LSTM Model Configuration
+# Override base config for LSTM-specific settings
+
+models:
+  dl:
+    lstm:
+      enabled: true
+      params:
+        # Architecture
+        hidden_size: 128
+        num_layers: 2
+        dropout: 0.2
+        bidirectional: true
+        # Sequence
+        sequence_length: 168  # 1 week lookback
+        # Training
+        batch_size: 64
+        learning_rate: 0.001
+        epochs: 100
+        patience: 15
+        # Optimizer
+        optimizer: "adam"
+        weight_decay: 1e-5
+        # Scheduler
+        scheduler: "reduce_lr_on_plateau"
+        scheduler_patience: 5
+        scheduler_factor: 0.5
+        # Regularization
+        gradient_clip: 1.0
+        # System
+        device: "auto"  # auto, cpu, cuda, mps
+        mixed_precision: true
+        num_workers: 4
+      # Multi-horizon settings
+      horizons: [1, 6, 24, 168, 720]
+      # Prediction
+      prediction_length: 24
