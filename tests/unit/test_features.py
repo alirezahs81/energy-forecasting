@@ -13,7 +13,7 @@ class TestTimeFeatures:
     
     def test_create_time_features_basic(self):
         """Test basic time features."""
-        dates = pd.date_range('2020-01-01', periods=48, freq='1H')
+        dates = pd.date_range('2020-01-01', periods=48, freq='1h')
         df = create_time_features(dates)
         
         assert 'hour' in df.columns
@@ -23,7 +23,7 @@ class TestTimeFeatures:
     
     def test_cyclical_encoding(self):
         """Test sin/cos encoding."""
-        dates = pd.date_range('2020-01-01', periods=24, freq='1H')
+        dates = pd.date_range('2020-01-01', periods=24, freq='1h')
         df = create_time_features(dates)
         
         # Check ranges
@@ -36,7 +36,7 @@ class TestTimeFeatures:
     
     def test_weekend_detection(self):
         """Test weekend flag."""
-        dates = pd.date_range('2020-01-04', periods=48, freq='1H')  # Saturday
+        dates = pd.date_range('2020-01-04', periods=48, freq='1h')  # Saturday
         df = create_time_features(dates)
         
         # First 24 hours should be weekend
@@ -51,7 +51,7 @@ class TestFeatureEngineer:
     @pytest.fixture
     def sample_data(self):
         """Create sample data."""
-        dates = pd.date_range('2020-01-01', periods=500, freq='1H')
+        dates = pd.date_range('2020-01-01', periods=500, freq='1h')
         df = pd.DataFrame({
             'target': np.random.randn(500).cumsum() + 10,
             'feat1': np.random.randn(500),
@@ -62,7 +62,7 @@ class TestFeatureEngineer:
     @pytest.fixture
     def weather_data(self):
         """Create sample weather data."""
-        dates = pd.date_range('2020-01-01', periods=500, freq='1H')
+        dates = pd.date_range('2020-01-01', periods=500, freq='1h')
         return pd.DataFrame({
             'temp_celsius': 20 + np.random.randn(500) * 5,
             'humidity_pct': 60 + np.random.randn(500) * 10,

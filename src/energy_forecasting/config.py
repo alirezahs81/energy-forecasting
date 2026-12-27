@@ -21,7 +21,7 @@ class DataConfig:
     target_column: str = "Global_active_power"
     datetime_column: str = "Datetime"
     frequency: str = "1min"
-    resample_freq: str = "1H"
+    resample_freq: str = "1h"
     train_start: str = "2006-12-16"
     train_end: str = "2009-12-31"
     val_start: str = "2010-01-01"
